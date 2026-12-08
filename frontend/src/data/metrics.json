@@ -1,0 +1,62 @@
+{
+  "is_trained": true,
+  "trained_at": "Dec 08, 2026 11:32 IST",
+  "training_samples": 20550,
+  "test_window": "2025-12-08 to 2026-12-07",
+  "threshold_note": "Evaluated out-of-sample on 5475 station-days; high-pollution precision/recall threshold: Severe (AQI >= 401) (1196 positive days).",
+  "note": "Real out-of-sample validation metrics (12-month chronological test split, 5475 station-days) trained on Open-Meteo CAMS + ERA5 archive (2022-09-01 to 2026-12-07).",
+  "models": [
+    {
+      "name": "Persistence",
+      "mae": 55.8,
+      "rmse": 83.2,
+      "severe_precision": 0.75,
+      "severe_recall": 0.75
+    },
+    {
+      "name": "LightGBM",
+      "mae": 45.1,
+      "rmse": 63.8,
+      "severe_precision": 0.84,
+      "severe_recall": 0.77
+    }
+  ],
+  "seasonal": [
+    {
+      "season": "Winter (Dec - Feb)",
+      "persistence_mae": 43.2,
+      "lightgbm_mae": 31.0,
+      "lightgbm_rmse": 40.2,
+      "severe_precision": 0.0,
+      "severe_recall": 0.0,
+      "avg_aqi": 257
+    },
+    {
+      "season": "Summer (Mar - May)",
+      "persistence_mae": 64.3,
+      "lightgbm_mae": 52.9,
+      "lightgbm_rmse": 78.4,
+      "severe_precision": 0.87,
+      "severe_recall": 0.83,
+      "avg_aqi": 392
+    },
+    {
+      "season": "Monsoon (Jun - Sep)",
+      "persistence_mae": 62.4,
+      "lightgbm_mae": 50.5,
+      "lightgbm_rmse": 69.2,
+      "severe_precision": 0.78,
+      "severe_recall": 0.7,
+      "avg_aqi": 281
+    },
+    {
+      "season": "Post-Monsoon (Oct - Nov)",
+      "persistence_mae": 48.2,
+      "lightgbm_mae": 43.1,
+      "lightgbm_rmse": 55.6,
+      "severe_precision": 1.0,
+      "severe_recall": 0.12,
+      "avg_aqi": 253
+    }
+  ]
+}

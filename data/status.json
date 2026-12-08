@@ -1,0 +1,9 @@
+{
+  "last_updated": "Dec 09, 2026 00:40 IST",
+  "last_updated_iso": "2026-12-09T00:40:43.231344+05:30",
+  "today_date": "2026-12-09",
+  "target_date": "2026-12-10",
+  "is_live": true,
+  "model_active": "Trained LightGBM + Quantile Bounds",
+  "data_source": "Trained LightGBM Model \u2022 Open-Meteo Live AQ & Weather"
+}

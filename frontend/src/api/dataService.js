@@ -152,7 +152,12 @@ export async function fetchSummary() {
 export async function refreshLiveData() {
   const res = await fetch(`${API_BASE_URL}/api/refresh`, { method: 'POST' });
   if (!res.ok) {
-    throw new Error(`Refresh failed with HTTP ${res.status}`);
+    let detail = `HTTP ${res.status}`;
+    try {
+      const errBody = await res.json();
+      if (errBody?.detail) detail = errBody.detail;
+    } catch (_) {}
+    throw new Error(detail);
   }
   return res.json();
 }

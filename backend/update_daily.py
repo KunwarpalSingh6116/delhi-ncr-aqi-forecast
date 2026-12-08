@@ -13,10 +13,11 @@ the Open-Meteo CAMS forecast values.
 
 import json
 import math
+import time
 import datetime
 import urllib.request
+import urllib.error
 import urllib.parse
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Dict, Any, List, Optional
 
@@ -157,26 +158,52 @@ def _fetch_json(url: str, retries: int = 2) -> List[Dict[str, Any]]:
     last_err = None
     for attempt in range(retries + 1):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "Delhi-NCR-AQI-Forecast/1.1"})
-            with urllib.request.urlopen(req, timeout=60) as resp:
+            req = urllib.request.Request(url, headers={"User-Agent": "Delhi-NCR-AQI-Forecast/1.2"})
+            with urllib.request.urlopen(req, timeout=45) as resp:
                 payload = json.loads(resp.read().decode("utf-8"))
             if isinstance(payload, dict):
                 payload = [payload]
             return payload
+        except urllib.error.HTTPError as exc:
+            last_err = exc
+            if exc.code == 429 and attempt < retries:
+                time.sleep(3 * (attempt + 1))
+                continue
+            raise
         except Exception as exc:
             last_err = exc
+            if attempt < retries:
+                time.sleep(1.5)
     raise last_err
 
 
-def _fetch_chunk_batches(stations_chunk: List[Dict[str, Any]]) -> tuple:
-    lats = ",".join(str(s["lat"]) for s in stations_chunk)
-    lons = ",".join(str(s["lon"]) for s in stations_chunk)
+def _load_existing_history() -> Dict[str, List[Dict[str, Any]]]:
+    base_dir = Path(__file__).resolve().parent
+    for candidate in [base_dir / "data" / "history.json", base_dir.parent / "data" / "history.json"]:
+        if candidate.exists():
+            try:
+                with open(candidate, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                if isinstance(data, dict) and data:
+                    return data
+            except Exception:
+                pass
+    return {}
+
+
+def fetch_open_meteo_batches(past_days: int = 2) -> tuple:
+    """
+    Fetch AQ and Weather sequentially (2 lightweight calls total) for all 15 NCR stations
+    to avoid concurrent burst rate limits (HTTP 429) on shared cloud IPs.
+    """
+    lats = ",".join(str(s["lat"]) for s in STATIONS)
+    lons = ",".join(str(s["lon"]) for s in STATIONS)
 
     aq_params = urllib.parse.urlencode({
         "latitude": lats,
         "longitude": lons,
         "hourly": "pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone",
-        "past_days": 30,
+        "past_days": past_days,
         "forecast_days": 3,
         "timezone": "Asia/Kolkata",
     })
@@ -192,24 +219,10 @@ def _fetch_chunk_batches(stations_chunk: List[Dict[str, Any]]) -> tuple:
     aq_url = f"https://air-quality-api.open-meteo.com/v1/air-quality?{aq_params}"
     wx_url = f"https://api.open-meteo.com/v1/forecast?{wx_params}"
 
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        f_aq = pool.submit(_fetch_json, aq_url)
-        f_wx = pool.submit(_fetch_json, wx_url)
-        return f_aq.result(), f_wx.result()
-
-
-def fetch_open_meteo_batches() -> tuple:
-    """Fetch AQ (past 30 days + 2 days) and Weather (past 1 day + 2 days) across 3 batches of 5 stations."""
-    chunks = [STATIONS[i : i + 5] for i in range(0, len(STATIONS), 5)]
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        results = list(pool.map(_fetch_chunk_batches, chunks))
-
-    all_aq: List[Dict[str, Any]] = []
-    all_wx: List[Dict[str, Any]] = []
-    for aq_part, wx_part in results:
-        all_aq.extend(aq_part)
-        all_wx.extend(wx_part)
-    return all_aq, all_wx
+    aq_list = _fetch_json(aq_url)
+    time.sleep(0.5)
+    wx_list = _fetch_json(wx_url)
+    return aq_list, wx_list
 
 
 def _load_trained_bundle() -> Optional[Dict[str, Any]]:
@@ -278,7 +291,14 @@ def fetch_and_update() -> Dict[str, Any]:
     tomorrow_dt = now_ist.date() + datetime.timedelta(days=1)
     tomorrow_str = tomorrow_dt.isoformat()
 
-    raw_aq_list, raw_wx_list = fetch_open_meteo_batches()
+    existing_history = _load_existing_history()
+    has_full_history = (
+        len(existing_history) == len(STATIONS)
+        and all(len(v) >= 28 for v in existing_history.values())
+    )
+    past_days = 2 if has_full_history else 30
+
+    raw_aq_list, raw_wx_list = fetch_open_meteo_batches(past_days=past_days)
     if len(raw_aq_list) != len(STATIONS):
         raise RuntimeError(f"Expected {len(STATIONS)} station AQ responses, got {len(raw_aq_list)}")
 
@@ -335,7 +355,18 @@ def fetch_and_update() -> Dict[str, Any]:
                 today_pollutants = {"pm25": pm25, "pm10": pm10, "no2": no2, "o3": o3, "co": co, "so2": so2}
 
         today_aqi_val = st_history[-1]["aqi"] if st_history else 0
-        history_out[st_name] = st_history
+
+        # Merge newly fetched days with existing 30-day history if using incremental fetch
+        prev_records = existing_history.get(st_name, [])
+        if prev_records:
+            by_date_map = {rec["date"]: rec for rec in prev_records if rec.get("date", "") <= today_str}
+            for rec in st_history:
+                by_date_map[rec["date"]] = rec
+            merged_hist = [by_date_map[d] for d in sorted(by_date_map.keys())][-30:]
+        else:
+            merged_hist = st_history[-30:]
+
+        history_out[st_name] = merged_hist
 
         # Tomorrow's pollutant forecast from Open-Meteo CAMS
         target_day = tomorrow_str if tomorrow_str in by_day else sorted_days[-1]
@@ -353,7 +384,7 @@ def fetch_and_update() -> Dict[str, Any]:
             wx_today = wx_days.get(today_str) or list(wx_days.values())[0]
             wx_next = wx_days.get(target_day) or list(wx_days.values())[-1]
 
-            aqis_hist = [r["aqi"] for r in st_history]
+            aqis_hist = [r["aqi"] for r in merged_hist]
             aqi_t = aqis_hist[-1] if len(aqis_hist) >= 1 else 100
             aqi_lag1 = aqis_hist[-2] if len(aqis_hist) >= 2 else aqi_t
             aqi_lag2 = aqis_hist[-3] if len(aqis_hist) >= 3 else aqi_lag1

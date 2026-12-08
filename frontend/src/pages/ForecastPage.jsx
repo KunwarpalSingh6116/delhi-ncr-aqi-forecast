@@ -28,6 +28,7 @@ export default function ForecastPage({ initialStation, onNavigateAdvisory, onNav
   const [selectedStation, setSelectedStation] = useState(initialStation || 'All Delhi NCR (City-Wide Average)');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshNote, setRefreshNote] = useState(null);
   const [error, setError] = useState(null);
 
   useEffect(() => {
@@ -67,11 +68,23 @@ export default function ForecastPage({ initialStation, onNavigateAdvisory, onNav
 
   const handleManualRefresh = async () => {
     setRefreshing(true);
+    setRefreshNote(null);
     try {
-      await refreshLiveData();
+      const res = await refreshLiveData();
       await loadData(false);
+      setRefreshNote({
+        type: 'ok',
+        text: `Updated: ${res?.last_updated || 'just now'}`
+      });
     } catch (err) {
       console.error('Live refresh failed', err);
+      const isRateLimit = String(err.message || '').includes('429');
+      setRefreshNote({
+        type: 'err',
+        text: isRateLimit
+          ? 'Open-Meteo rate limit on shared cloud IP. Try again in ~1 min.'
+          : `Refresh failed: ${err.message}`
+      });
     } finally {
       setRefreshing(false);
     }
@@ -286,25 +299,38 @@ export default function ForecastPage({ initialStation, onNavigateAdvisory, onNav
                 </p>
               </div>
 
-              <div className="flex items-center gap-3">
-                {HAS_LIVE_BACKEND && (
+              <div className="flex flex-col items-end gap-1">
+                <div className="flex items-center gap-3">
+                  {HAS_LIVE_BACKEND && (
+                    <button
+                      onClick={handleManualRefresh}
+                      disabled={refreshing}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-sky-900/60 text-sky-700 dark:text-sky-300 text-xs font-semibold border border-sky-200 dark:border-sky-800 transition-colors disabled:opacity-60"
+                      title="Fetch latest real-time data from Open-Meteo"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                      <span>{refreshing ? 'Updating...' : 'Refresh Live'}</span>
+                    </button>
+                  )}
                   <button
-                    onClick={handleManualRefresh}
-                    disabled={refreshing}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-sky-900/60 text-sky-700 dark:text-sky-300 text-xs font-semibold border border-sky-200 dark:border-sky-800 transition-colors disabled:opacity-60"
-                    title="Fetch latest real-time data from Open-Meteo"
+                    onClick={onNavigateMap}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-600 dark:text-sky-400 hover:text-sky-700 hover:underline"
                   >
-                    <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-                    <span>{refreshing ? 'Updating...' : 'Refresh Live'}</span>
+                    <MapPin className="w-3.5 h-3.5" />
+                    <span>View on Map</span>
                   </button>
+                </div>
+                {refreshNote && (
+                  <span
+                    className={`text-[11px] font-medium ${
+                      refreshNote.type === 'ok'
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-amber-600 dark:text-amber-400'
+                    }`}
+                  >
+                    {refreshNote.text}
+                  </span>
                 )}
-                <button
-                  onClick={onNavigateMap}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-600 dark:text-sky-400 hover:text-sky-700 hover:underline"
-                >
-                  <MapPin className="w-3.5 h-3.5" />
-                  <span>View on Map</span>
-                </button>
               </div>
             </div>
 
